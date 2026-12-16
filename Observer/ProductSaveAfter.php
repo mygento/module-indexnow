@@ -32,36 +32,14 @@ class ProductSaveAfter implements ObserverInterface
 
     public function execute(Observer $observer): void
     {
-        /** @var ProductInterface $product */
         $product = $observer->getEvent()->getProduct();
-        if (!$product instanceof ProductInterface || !$product->getId()) {
-            return;
-        }
 
-        $storeIds = $product->getStoreIds();
-        if (empty($storeIds)) {
-            $stores = $this->storeManager->getStores();
-            $storeIds = array_map(fn($s) => (int) $s->getId(), $stores);
-        }
-        $urlList = [];
-        if (!$this->isSendingNeeded($product)) {
+        if (!$this->shouldProcess($product)) {
             return;
         }
 
         try {
-            foreach ($storeIds as $storeId) {
-                $rewrite = $this->urlFinder->findOneByData([
-                    UrlRewrite::ENTITY_ID => $product->getId(),
-                    UrlRewrite::ENTITY_TYPE => 'product',
-                    UrlRewrite::STORE_ID => (int) $storeId,
-                ]);
-
-                if ($rewrite && $rewrite->getRequestPath()) {
-                    $baseUrl = rtrim($this->storeManager->getStore($storeId)->getBaseUrl(), '/');
-                    $requestPath = ltrim((string) $rewrite->getRequestPath(), '/');
-                    $urlList[] = $baseUrl . '/' . $requestPath;
-                }
-            }
+            $urlList = $this->buildUrlList($product);
             $this->indexNowSender->submitUrl($urlList);
         } catch (\Throwable $e) {
             $this->logger->error(sprintf(
@@ -72,18 +50,88 @@ class ProductSaveAfter implements ObserverInterface
         }
     }
 
+    private function shouldProcess(mixed $product): bool
+    {
+        return $this->config->isEnabled()
+            && $product instanceof ProductInterface
+            && (bool) $product->getId()
+            && $this->isSendingNeeded($product);
+    }
+
+    /**
+     * @return int[]
+     */
+    private function getStoreIds(ProductInterface $product): array
+    {
+        $storeIds = $product->getStoreIds();
+
+        if (empty($storeIds)) {
+            return array_map(
+                static fn($store): int => (int) $store->getId(),
+                $this->storeManager->getStores(),
+            );
+        }
+
+        return array_map('intval', $storeIds);
+    }
+
+    /**
+     * @return string[]
+     */
+    private function buildUrlList(ProductInterface $product): array
+    {
+        $urlList = [];
+
+        foreach ($this->getStoreIds($product) as $storeId) {
+            $url = $this->getProductUrl($product, $storeId);
+
+            if ($url !== null) {
+                $urlList[] = $url;
+            }
+        }
+
+        return $urlList;
+    }
+
+    private function getProductUrl(ProductInterface $product, int $storeId): ?string
+    {
+        $rewrite = $this->urlFinder->findOneByData([
+            UrlRewrite::ENTITY_ID => $product->getId(),
+            UrlRewrite::ENTITY_TYPE => 'product',
+            UrlRewrite::STORE_ID => $storeId,
+        ]);
+
+        if (!$rewrite || !$rewrite->getRequestPath()) {
+            return null;
+        }
+
+        $baseUrl = rtrim(
+            $this->storeManager->getStore($storeId)->getBaseUrl(),
+            '/',
+        );
+
+        $requestPath = ltrim((string) $rewrite->getRequestPath(), '/');
+
+        return $baseUrl . '/' . $requestPath;
+    }
+
     private function isSendingNeeded(ProductInterface $product): bool
     {
         if (!$this->config->isEnabledForAttributes()) {
             return true;
         }
+
         $productAttributes = $this->config->getProductAttributes();
+
         if (empty($productAttributes)) {
             return false;
         }
+
         $originalData = $product->getOrigData();
+
         foreach ($productAttributes as $attributeCode) {
             $originalValue = $originalData[$attributeCode] ?? null;
+
             if ($product->getData($attributeCode) !== $originalValue) {
                 return true;
             }

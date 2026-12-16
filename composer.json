@@ -2,12 +2,12 @@
     "name": "mygento/module-indexnow",
     "description": "Mygento IndexNow package",
     "type": "magento2-module",
-    "license": "proprietary",
+    "license": "OSL-3.0",
     "homepage": "https://github.com/mygento/module-indexnow",
     "authors": [
         {
             "name": "Mygento",
-            "email": "connect@mygento.net",
+            "email": "connect@mygento.com",
             "homepage": "https://www.mygento.com/"
         }
     ],

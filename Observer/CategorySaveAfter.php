@@ -16,6 +16,7 @@ use Magento\Framework\Event\ObserverInterface;
 use Magento\Store\Model\StoreManagerInterface;
 use Magento\UrlRewrite\Model\UrlFinderInterface;
 use Magento\UrlRewrite\Service\V1\Data\UrlRewrite;
+use Mygento\IndexNow\Model\Config;
 use Mygento\IndexNow\Model\Service\IndexNowSender;
 use Psr\Log\LoggerInterface;
 
@@ -25,13 +26,14 @@ class CategorySaveAfter implements ObserverInterface
         private UrlFinderInterface $urlFinder,
         private StoreManagerInterface $storeManager,
         private IndexNowSender $indexNowSender,
+        private Config $config,
         private LoggerInterface $logger,
     ) {}
 
     public function execute(Observer $observer): void
     {
         $category = $observer->getEvent()->getCategory();
-        if (!$category instanceof CategoryInterface || !$category->getId()) {
+        if (!$this->config->isEnabled() || !$category instanceof CategoryInterface || !$category->getId()) {
             return;
         }
 
